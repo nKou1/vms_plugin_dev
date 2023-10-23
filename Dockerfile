@@ -7,3 +7,4 @@ RUN update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-10 10
 RUN update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-10 10
 RUN pip install conan==1.61.0
 RUN conan profile new --detect default
+RUN chmod +x ./script/build.sh
