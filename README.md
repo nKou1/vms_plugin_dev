@@ -27,7 +27,7 @@ PS C:\***\vms_plugin_dev> .\venv\Scripts\activate.ps1
 ```
 コンソールの表示が以下のようになっていること
 
-(venv) PS C:\***>
+(venv) PS C:\\***>
 
 OpenCVを私用する場合はconan（pythonのパッケージ）が必要となるためconanを
 仮想環境にconanのインストール
@@ -57,7 +57,7 @@ ev -B C:\***\vms_plugin_dev\build
 (venv) PS C:\***\vms_plugin_dev> cmake --build C:\***\vms_plugin_dev\build --target ALL_BUI
 LD --config Release
 ```
-*C:\***の部分はフルパス
+*C:\\***の部分はフルパス
 
 ビルドの結果として buildフォルダ配下に以下のファイルが作成されます。
 ```
