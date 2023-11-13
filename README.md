@@ -6,6 +6,13 @@
 　https://github.com/networkoptix/nx_open_integrations/tree/master/cpp/vms_server_plugins/opencv_object_detection_analytics_plugin/step5
 
 ## 環境構築
+### 共通
+SDKをダウンロードして./metadata_sdkに展開
+
+参照（以下のリンク先よりダウンロードしてください）
+* SK VMS SDK：https://skcloud.systemk.co.jp/download/sdk
+* Nx VMS SDK：https://meta.nxvms.com/download/sdk
+
 ### DockerでUbuntu用のプラグインを作成する場合
 ```
 PS C:\***\vms_plugin_dev> docker-compose up --builld -d
@@ -52,10 +59,8 @@ PS C:\***\vms_plugin_dev> docker exec vms_plugin_dev bash -c './script/build.sh'
 
 ### Windows用の場合
 ```
-(venv) PS C:\***\vms_plugin_dev> cmake -DCMAKE_BUILD_TYPE=Release -DmetadataSdkDir=metadata_sdk  -S C:\***\vms_plugin_d
-ev -B C:\***\vms_plugin_dev\build
-(venv) PS C:\***\vms_plugin_dev> cmake --build C:\***\vms_plugin_dev\build --target ALL_BUI
-LD --config Release
+(venv) PS C:\***\vms_plugin_dev> cmake -DCMAKE_BUILD_TYPE=Release -DmetadataSdkDir=metadata_sdk  -B .\build
+(venv) PS C:\***\vms_plugin_dev> cmake --build .\build --target ALL_BUILD --config Release
 ```
 *C:\\***の部分はフルパス
 
