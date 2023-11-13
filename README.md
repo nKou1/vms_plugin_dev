@@ -15,7 +15,7 @@ SDKをダウンロードして./metadata_sdkに展開
 
 ### DockerでUbuntu用のプラグインを作成する場合
 ```
-PS C:\***\vms_plugin_dev> docker-compose up --builld -d
+PS C:\***\vms_plugin_dev> docker-compose up --build -d
 ```
 
 ### Windows用のプラグインを作成する場合
