@@ -8,7 +8,7 @@
 ## 環境構築
 ### DockerでUbuntu用のプラグインを作成する場合
 ```
-PS C:\***\vms_plugin_dev> docker-compose up --builld -d
+PS C:\***\vms_plugin_dev> docker-compose up --build -d
 ```
 
 ### Windows用のプラグインを作成する場合
@@ -17,6 +17,11 @@ PS C:\***\vms_plugin_dev> docker-compose up --builld -d
 * Visual Studio 2022. がインストールされている
 * Python3がインストールされている
 * cmake、およびpythonまでのPATHが環境変数で指定されている
+
+Visual Studio 2022のcmakeパス
+```
+  C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin
+```
 
 以下Power Shellで実行することを前提に記載する
 
@@ -52,10 +57,8 @@ PS C:\***\vms_plugin_dev> docker exec vms_plugin_dev bash -c './script/build.sh'
 
 ### Windows用の場合
 ```
-(venv) PS C:\***\vms_plugin_dev> cmake -DCMAKE_BUILD_TYPE=Release -DmetadataSdkDir=metadata_sdk  -S C:\***\vms_plugin_d
-ev -B C:\***\vms_plugin_dev\build
-(venv) PS C:\***\vms_plugin_dev> cmake --build C:\***\vms_plugin_dev\build --target ALL_BUI
-LD --config Release
+(venv) PS C:\***\vms_plugin_dev> cmake -DCMAKE_BUILD_TYPE=Release -DmetadataSdkDir=metadata_sdk -B .\build
+(venv) PS C:\***\vms_plugin_dev> cmake --build .\build --target ALL_BUILD --config Release
 ```
 *C:\\***の部分はフルパス
 
