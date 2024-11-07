@@ -183,7 +183,9 @@ DetectionList ObjectDetector::runImpl(const Frame &frame)
     static const Scalar mean(127.5, 127.5, 127.5);  // 平均値の減算
 
     // GPUメモリを利用して入力ブロブを作成
-    cv::Mat netInputBlob = cv::dnn::blobFromImage(d_image, scaleFactor, netInputImageSize, mean, true, false);
+    cv::Mat inputMat;
+    d_image.download(inputMat); // CUDAメモリからCPUのcv::Matにダウンロード
+    cv::Mat netInputBlob = cv::dnn::blobFromImage(inputMat, scaleFactor, netInputImageSize, mean, true, false);
 
     // ネットワーク入力を設定
     m_net->setInput(netInputBlob);
