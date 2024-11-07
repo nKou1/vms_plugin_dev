@@ -18,7 +18,7 @@ if(metadataSdkDir STREQUAL "")
 endif()
 
 if(NOT DEFINED ARTIFACTORY_URL)
-    set(ARTIFACTORY_URL "https://artifactory.nxvms.dev/artifactory/artifacts/nx_open_integrations")
+    set(ARTIFACTORY_URL "https://github.com/chuanqi305/MobileNet-SSD")
 endif()
 
 # Append binary directory to CMake module and prefix path
@@ -39,8 +39,8 @@ link_directories(${OpenCV_LIBRARY_DIRS})
 
 # Download model files
 set(model_file_names
-        MobileNetSSD.caffemodel
-        MobileNetSSD.prototxt
+        mobilenet_iter_73000.caffemodel
+        deploy.prototxt
 )
 foreach(model_file_name IN LISTS model_file_names)
     set(model_file "${CMAKE_BINARY_DIR}/${model_file_name}")
@@ -48,7 +48,7 @@ foreach(model_file_name IN LISTS model_file_names)
     if(NOT EXISTS "${model_file}")
         message("Downloading ${model_file_name}")
         file(DOWNLOAD
-                "${ARTIFACTORY_URL}/opencv_object_detection_analytics_plugin/models/${model_file_name}"
+                "${ARTIFACTORY_URL}/raw/master/${model_file_name}"
                 "${model_file}"
                 SHOW_PROGRESS
                 STATUS DOWNLOAD_STATUS
@@ -56,7 +56,7 @@ foreach(model_file_name IN LISTS model_file_names)
         list(GET DOWNLOAD_STATUS 0 STATUS_CODE)
         if(NOT STATUS_CODE EQUAL 0)
             file(REMOVE "${model_file}")
-            message(FATAL_ERROR "Error downloading ${ARTIFACTORY_URL}/opencv_object_detection_analytics_plugin/models/${model_file_name}")
+            message(FATAL_ERROR "Error downloading ${ARTIFACTORY_URL}/raw/master/${model_file_name}")
         endif()
     else()
         message("${model_file_name} already exists")

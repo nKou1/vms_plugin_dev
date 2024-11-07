@@ -97,8 +97,8 @@ DetectionList ObjectDetector::run(const Frame &frame)
 void ObjectDetector::loadModel()
 {
     // モデルの重みと定義ファイルのパスを準備
-    static const auto modelBin = m_modelPath / std::filesystem::path("MobileNetSSD.caffemodel");
-    static const auto modelTxt = m_modelPath / std::filesystem::path("MobileNetSSD.prototxt");
+    static const auto modelBin = m_modelPath / std::filesystem::path("mobilenet_iter_73000.caffemodel");
+    static const auto modelTxt = m_modelPath / std::filesystem::path("deploy.prototxt");
 
     // OpenCVのDNNモジュールを使用してモデルをロード
     m_net = std::make_unique<Net>(
