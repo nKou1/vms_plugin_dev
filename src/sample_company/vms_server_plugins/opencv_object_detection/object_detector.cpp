@@ -2,38 +2,49 @@
 
 #include "object_detector.h"
 
+#include <algorithm>
+#include <fstream>
 #include <opencv2/core.hpp>
-#include <opencv2/cudaimgproc.hpp>
 #include <opencv2/dnn.hpp>
 #include <opencv2/opencv.hpp>
-
+#include <opencv2/core/cuda.hpp>
+#include <opencv2/cudawarping.hpp>
+#include <opencv2/cudaarithm.hpp>
+#include <opencv2/cudaimgproc.hpp>
 #include "exceptions.h"
-#include "frame.h"
+#include "detection.h"
 
 namespace sample_company {
 namespace vms_server_plugins {
 namespace opencv_object_detection {
 
 using namespace std::string_literals;
-
 using namespace cv;
 using namespace cv::dnn;
 
 ObjectDetector::ObjectDetector(std::filesystem::path modelPath)
-    : m_modelPath(std::move(modelPath))
+    : m_modelPath(std::move(modelPath)), m_terminated(false), m_netLoaded(false)
 {
+    m_processingThread = std::thread(&ObjectDetector::processFrames, this);
+}
+
+ObjectDetector::~ObjectDetector()
+{
+    terminate();
+    if (m_processingThread.joinable())
+    {
+        m_processingThread.join();
+    }
 }
 
 void ObjectDetector::ensureInitialized()
 {
-    // オブジェクト検出器が終了しているかどうかをチェック
     if (isTerminated())
     {
         throw ObjectDetectorIsTerminatedError(
             "Object detector initialization error: object detector is terminated.");
     }
 
-    // すでにネットワークがロードされている場合は、即座にリターン
     if (m_netLoaded)
         return;
 
@@ -43,52 +54,24 @@ void ObjectDetector::ensureInitialized()
     }
     catch (const cv::Exception &e)
     {
-        // OpenCVの例外が発生した場合、検出器を終了
         terminate();
         throw ObjectDetectorInitializationError("Loading model: " + cvExceptionToStdString(e));
     }
     catch (const std::exception &e)
     {
-        // 標準の例外が発生した場合、検出器を終了
         terminate();
         throw ObjectDetectorInitializationError("Loading model: Error: "s + e.what());
     }
 }
 
-bool ObjectDetector::isTerminated() const
-{
-    // 終了状態を返す関数
-    return m_terminated;
-}
-
-void ObjectDetector::terminate()
-{
-    // 終了フラグをtrueに設定する関数
-    m_terminated = true;
-}
-
 DetectionList ObjectDetector::run(const Frame &frame)
 {
-    // オブジェクト検出器が終了しているかどうかをチェック
     if (isTerminated())
         throw ObjectDetectorIsTerminatedError("Detection error: object detector is terminated.");
 
-    try
-    {
-        return runImpl(frame);
-    }
-    catch (const cv::Exception &e)
-    {
-        // OpenCVの例外が発生した場合、検出器を終了
-        terminate();
-        throw ObjectDetectionError(cvExceptionToStdString(e));
-    }
-    catch (const std::exception &e)
-    {
-        // 標準の例外が発生した場合、検出器を終了
-        terminate();
-        throw ObjectDetectionError("Error: "s + e.what());
-    }
+    m_frameQueue.push(frame);
+    m_frameQueueCondVar.notify_one();
+    return DetectionList();  // 実際の結果はバックグラウンドスレッドで処理される
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -96,77 +79,56 @@ DetectionList ObjectDetector::run(const Frame &frame)
 
 void ObjectDetector::loadModel()
 {
-    // モデルの重みと定義ファイルのパスを準備
-    static const auto modelBin = m_modelPath / std::filesystem::path("MobileNetSSD.caffemodel");
-    static const auto modelTxt = m_modelPath / std::filesystem::path("MobileNetSSD.prototxt");
+    static const auto modelOnnx = m_modelPath / std::filesystem::path("resnet50-v1-7.onnx");
 
-    // OpenCVのDNNモジュールを使用してモデルをロード
-    m_net = std::make_unique<Net>(
-        readNetFromCaffe(modelTxt.string(), modelBin.string()));
+    m_net = std::make_unique<Net>(readNetFromONNX(modelOnnx.string()));
 
-    // CUDAを使用するためにバックエンドとターゲットを設定
     m_net->setPreferableBackend(DNN_BACKEND_CUDA);
     m_net->setPreferableTarget(DNN_TARGET_CUDA);
 
-    // モデルが正常にロードされたかどうかを確認
     m_netLoaded = !m_net->empty();
 
-    // モデルのロードに失敗した場合はエラーを投げる
     if (!m_netLoaded)
         throw ObjectDetectorInitializationError("Loading model: network is empty.");
 }
 
-std::shared_ptr<Detection> convertRawDetectionToDetection(
-    const Mat &rawDetections,
-    int detectionIndex)
+void ObjectDetector::terminate()
 {
-    // 出力インデックスを定義
-    enum class OutputIndex
+    m_terminated = true;
+    m_frameQueueCondVar.notify_one();
+}
+
+bool ObjectDetector::isTerminated() const
+{
+    return m_terminated;
+}
+
+void ObjectDetector::processFrames()
+{
+    while (!isTerminated())
     {
-        classIndex = 1,
-        confidence = 2,
-        xBottomLeft = 3,
-        yBottomLeft = 4,
-        xTopRight = 5,
-        yTopRight = 6,
-    };
-    static constexpr float confidenceThreshold = 0.5F; //< 任意に選定された閾値
-
-    const int &i = detectionIndex;
-    const float confidence = rawDetections.at<float>(i, (int)OutputIndex::confidence);
-    const auto classIndex = (int)(rawDetections.at<float>(i, (int)OutputIndex::classIndex));
-    const std::string classLabel = kClasses[(size_t)classIndex];
-
-    // 検出が信頼性が高く、必要なクラスに含まれるかを確認
-    const bool confidentDetection = confidence >= confidenceThreshold;
-    const bool oneOfRequiredClasses = std::find(
-                                          kClassesToDetect.begin(), kClassesToDetect.end(), classLabel) != kClassesToDetect.end();
-
-    // 両方の条件が一致した場合、検出オブジェクトを作成
-    if (confidentDetection && oneOfRequiredClasses)
-    {
-        const float xBottomLeft = rawDetections.at<float>(i, (int)OutputIndex::xBottomLeft);
-        const float yBottomLeft = rawDetections.at<float>(i, (int)OutputIndex::yBottomLeft);
-        const float xTopRight = rawDetections.at<float>(i, (int)OutputIndex::xTopRight);
-        const float yTopRight = rawDetections.at<float>(i, (int)OutputIndex::yTopRight);
-        const float width = xTopRight - xBottomLeft;
-        const float height = yTopRight - yBottomLeft;
-
-        return std::make_shared<Detection>(Detection{
-            /*boundingBox*/ nx::sdk::analytics::Rect(xBottomLeft, yBottomLeft, width, height),
-            classLabel,
-            confidence,
-            /*trackId*/ nx::sdk::Uuid() //< ObjectTrackerで実際の値が入力される
-        });
+        Frame frame;
+        {
+            std::unique_lock<std::mutex> lock(m_frameQueueMutex);
+            m_frameQueueCondVar.wait(lock, [this] { return !m_frameQueue.empty() || isTerminated(); });
+            if (isTerminated())
+                break;
+            frame = m_frameQueue.front(); // キューから先頭のフレームを取得
+            m_frameQueue.pop(); // キューの先頭を削除
+        }
+        try
+        {
+            runImpl(frame);
+        }
+        catch (const std::exception &e)
+        {
+            std::cerr << "Error during frame processing: " << e.what() << std::endl;
+        }
     }
-
-    // 有効な検出がない場合はnullptrを返す
-    return nullptr;
 }
 
 DetectionList ObjectDetector::runImpl(const Frame &frame)
 {
-    // オブジェクト検出器が終了しているかどうかをチェック
     if (isTerminated())
     {
         throw ObjectDetectorIsTerminatedError(
@@ -175,40 +137,83 @@ DetectionList ObjectDetector::runImpl(const Frame &frame)
 
     // CUDAで画像を処理するためにGPUメモリにアップロード
     cv::cuda::GpuMat d_image;
-    d_image.upload(frame.cvMat);
+    try {
+        d_image.upload(frame.cvMat);
+    } catch (const cv::Exception &e) {
+        throw ObjectDetectionError("CUDAメモリのアップロードエラー: " + cvExceptionToStdString(e));
+    }
 
-    // MobileNet SSDのパラメータを定義
-    static const Size netInputImageSize(300, 300);  // ネットワークの入力画像サイズ
-    static constexpr double scaleFactor = 1.0 / 127.5;  // 正規化のためのスケールファクター
-    static const Scalar mean(127.5, 127.5, 127.5);  // 平均値の減算
+    // CUDAでの画像処理の例（ここではブロブ作成と同等の処理を直接行う）
+    // ResNet-50の標準入力サイズとパラメータを定義
+    static const Size netInputImageSize(224, 224);  // ネットワークの入力画像サイズ
+    static constexpr double scaleFactor = 1.0 / 255.0;  // 正規化のためのスケールファクター
+    static const Scalar mean(0.485, 0.456, 0.406);  // 平均値の減算
+    static const Scalar stdDev(0.229, 0.224, 0.225);  // 標準偏差で割る
 
-    // GPUメモリを利用して入力ブロブを作成
-    cv::Mat netInputBlob = cv::dnn::blobFromImage(d_image, scaleFactor, netInputImageSize, mean, true, false);
+    // 入力データのプリプロセッシング
+    cv::cuda::GpuMat d_processed;
+    try {
+        // 画像のリサイズとスケーリング
+        cv::cuda::resize(d_image, d_processed, netInputImageSize);
+        d_processed.convertTo(d_processed, CV_32F, scaleFactor);
+
+        // meanの減算をaddWeightedで実現
+        cv::cuda::GpuMat d_mean(d_processed.size(), d_processed.type(), mean);
+        cv::cuda::addWeighted(d_processed, 1.0, d_mean, -1.0, 0.0, d_processed);
+
+        // stdDevによる除算をaddWeightedで近似（スケールを反映）
+        cv::cuda::GpuMat d_stdDev(d_processed.size(), d_processed.type(), stdDev);
+        cv::cuda::addWeighted(d_processed, 1.0 / stdDev[0], d_stdDev, 0.0, 0.0, d_processed);
+
+    } catch (const cv::Exception &e) {
+        throw ObjectDetectionError("CUDAでのプリプロセッシングエラー: " + cvExceptionToStdString(e));
+    }
+
+    // GPUメモリからCPUメモリに画像をダウンロード
+    cv::Mat h_processed;
+    try {
+        d_processed.download(h_processed);
+    } catch (const cv::Exception &e) {
+        throw ObjectDetectionError("CUDAメモリのダウンロードエラー: " + cvExceptionToStdString(e));
+    }
+
+    // CPUメモリを利用して入力ブロブを作成
+    cv::Mat netInputBlob;
+    try {
+        netInputBlob = cv::dnn::blobFromImage(h_processed);
+    } catch (const cv::Exception &e) {
+        throw ObjectDetectionError("入力ブロブ作成エラー: " + cvExceptionToStdString(e));
+    }
 
     // ネットワーク入力を設定
     m_net->setInput(netInputBlob);
 
     // フォワードパスを実行してネットワーク出力を取得
-    cv::Mat rawDetections = m_net->forward();
-
-    // 生の検出出力をより便利な形式に変換
-    const cv::Mat detections(
-        rawDetections.size[2],
-        rawDetections.size[3],
-        CV_32F,
-        rawDetections.ptr<float>());
-
-    DetectionList result;
-
-    // 各生の検出を構造化された検出オブジェクトに変換
-    for (int i = 0; i < detections.rows; ++i)
-    {
-        const std::shared_ptr<Detection> detection = convertRawDetectionToDetection(detections, i);
-        if (detection)
-            result.push_back(detection);
+    cv::Mat rawDetections;
+    try {
+        rawDetections = m_net->forward();
+    } catch (const cv::Exception &e) {
+        throw ObjectDetectionError("フォワードパス実行エラー: " + cvExceptionToStdString(e));
     }
 
-    // 検出結果のリストを返す
+    // スコアが最も高いクラスの予測結果を取得
+    Point classIdPoint;
+    double confidence;
+    minMaxLoc(rawDetections, nullptr, &confidence, nullptr, &classIdPoint);
+    int classId = classIdPoint.x;
+
+    DetectionList result;
+    if (confidence > 0.5)  // 任意の信頼度閾値を設定
+    {
+        // クラスIDと信頼度を元にDetectionオブジェクトを作成
+        nx::sdk::analytics::Rect boundingBox; // 仮の値
+        result.push_back(std::make_shared<Detection>(
+            boundingBox,
+            kClasses[classId],
+            confidence,
+            nx::sdk::Uuid()));
+    }
+
     return result;
 }
 

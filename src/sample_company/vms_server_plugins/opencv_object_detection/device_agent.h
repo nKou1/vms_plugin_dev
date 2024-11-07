@@ -66,7 +66,7 @@ private:
     const std::string kProlongedDetectionEventType =
         "sample.opencv_object_detection.prolongedDetection";
 
-    /** Should work on modern PCs. */
+    /** モダンなPCで動作するはず。 */
     static constexpr int kDetectionFramePeriod = 2;
 
 private:
@@ -74,9 +74,9 @@ private:
     bool m_terminatedPrevious = false;
     const std::unique_ptr<ObjectDetector> m_objectDetector;
     std::unique_ptr<ObjectTracker> m_objectTracker;
-    int m_frameIndex = 0; /**< Used for generating the detection in the right place. */
+    int m_frameIndex = 0; /**< 検出を適切な位置で生成するために使用。 */
 
-    // Used for checking whether the frame size changed, and for reinitializing the tracker.
+    // フレームサイズの変更をチェックし、トラッカーを再初期化するために使用。
     int m_previousFrameWidth = 0;
     int m_previousFrameHeight = 0;
 };

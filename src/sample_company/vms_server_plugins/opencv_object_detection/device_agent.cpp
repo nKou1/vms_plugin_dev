@@ -25,7 +25,6 @@ namespace opencv_object_detection {
 
 using namespace nx::sdk;
 using namespace nx::sdk::analytics;
-
 using namespace std::string_literals;
 
 /**
@@ -34,8 +33,8 @@ using namespace std::string_literals;
  */
 DeviceAgent::DeviceAgent(
     const nx::sdk::IDeviceInfo* deviceInfo,
-    std::filesystem::path pluginHomeDir):
-    // Call the DeviceAgent helper class constructor telling it to verbosely report to stderr.
+    std::filesystem::path pluginHomeDir) :
+    // 呼び出し parent class DeviceAgent コンストラクタ, 冗長なレポートを stderr に出力するように設定
     ConsumingDeviceAgent(deviceInfo, /*enableOutput*/ true),
     m_objectDetector(std::make_unique<ObjectDetector>(pluginHomeDir)),
     m_objectTracker(std::make_unique<ObjectTracker>())
@@ -47,17 +46,16 @@ DeviceAgent::~DeviceAgent()
 }
 
 /**
- *  @return JSON with the particular structure. Note that it is possible to fill in the values
- * that are not known at compile time, but should not depend on the DeviceAgent settings.
+ *  @return 特定の構造の JSON を返す。コンパイル時に知られない値を埋めることが可能だが、DeviceAgentの設定に依存してはいけない。
  */
 std::string DeviceAgent::manifestString() const
 {
-    // Tell the Server that the plugin can generate the events and objects of certain types.
-    // Id values are strings and should be unique. Format of ids:
+    // プラグインが特定のタイプのイベントとオブジェクトを生成できることをサーバーに通知します
+    // Id値は文字列でユニークである必要があります。idのフォーマット:
     // `{vendor_id}.{plugin_id}.{event_type_id/object_type_id}`.
     //
-    // See the plugin manifest for the explanation of vendor_id and plugin_id.
-    return /*suppress newline*/ 1 + R"json(
+    // プラグインマニフェストの vendor_id と plugin_id の説明を参照。
+    return /*suppress newline*/1 + R"json(
 {
     "eventTypes": [
         {
@@ -86,7 +84,7 @@ std::string DeviceAgent::manifestString() const
 }
 
 /**
- * Called when the Server sends a new uncompressed frame from a camera.
+ * サーバーがカメラから新しい未圧縮フレームを送信したときに呼ばれる。
  */
 bool DeviceAgent::pushUncompressedVideoFrame(const IUncompressedVideoFrame* videoFrame)
 {
@@ -104,11 +102,11 @@ bool DeviceAgent::pushUncompressedVideoFrame(const IUncompressedVideoFrame* vide
         return true;
     }
 
-    // Detecting objects only on every `kDetectionFramePeriod` frame.
+    // フレームの周期的にオブジェクトを検知
     if (m_frameIndex % kDetectionFramePeriod == 0)
     {
         const MetadataPacketList metadataPackets = processFrame(videoFrame);
-        for (const Ptr<IMetadataPacket>& metadataPacket: metadataPackets)
+        for (const Ptr<IMetadataPacket>& metadataPacket : metadataPackets)
         {
             metadataPacket->addRef();
             pushMetadataPacket(metadataPacket.get());
@@ -120,6 +118,7 @@ bool DeviceAgent::pushUncompressedVideoFrame(const IUncompressedVideoFrame* vide
     return true;
 }
 
+// 必要なメタデータタイプを設定
 void DeviceAgent::doSetNeededMetadataTypes(
     nx::sdk::Result<void>* outValue,
     const nx::sdk::analytics::IMetadataTypes* /*neededMetadataTypes*/)
@@ -133,7 +132,7 @@ void DeviceAgent::doSetNeededMetadataTypes(
     }
     catch (const ObjectDetectorInitializationError& e)
     {
-        *outValue = {ErrorCode::otherError, new String(e.what())};
+        *outValue = { ErrorCode::otherError, new String(e.what()) };
         m_terminated = true;
     }
     catch (const ObjectDetectorIsTerminatedError& /*e*/)
@@ -145,6 +144,7 @@ void DeviceAgent::doSetNeededMetadataTypes(
 //-------------------------------------------------------------------------------------------------
 // private
 
+// イベントリストをイベントメタデータパケットリストに変換
 DeviceAgent::MetadataPacketList DeviceAgent::eventsToEventMetadataPacketList(
     const EventList& events,
     int64_t timestampUs)
@@ -156,7 +156,7 @@ DeviceAgent::MetadataPacketList DeviceAgent::eventsToEventMetadataPacketList(
 
     const auto objectDetectedEventMetadataPacket = makePtr<EventMetadataPacket>();
 
-    for (const std::shared_ptr<Event>& event: events)
+    for (const std::shared_ptr<Event>& event : events)
     {
         const auto eventMetadata = makePtr<EventMetadata>();
 
@@ -185,9 +185,9 @@ DeviceAgent::MetadataPacketList DeviceAgent::eventsToEventMetadataPacketList(
         else if (event->eventType == EventType::object_detected)
         {
             std::string caption = event->classLabel + kDetectionEventCaptionSuffix;
-            caption[0] = (char) toupper(caption[0]);
+            caption[0] = (char)toupper(caption[0]);
             std::string description = event->classLabel + kDetectionEventDescriptionSuffix;
-            description[0] = (char) toupper(description[0]);
+            description[0] = (char)toupper(description[0]);
 
             eventMetadata->setCaption(caption);
             eventMetadata->setDescription(description);
@@ -204,6 +204,7 @@ DeviceAgent::MetadataPacketList DeviceAgent::eventsToEventMetadataPacketList(
     return result;
 }
 
+// 検出リストをオブジェクトメタデータパケットに変換
 Ptr<ObjectMetadataPacket> DeviceAgent::detectionsToObjectMetadataPacket(
     const DetectionList& detections,
     int64_t timestampUs)
@@ -213,7 +214,7 @@ Ptr<ObjectMetadataPacket> DeviceAgent::detectionsToObjectMetadataPacket(
 
     const auto objectMetadataPacket = makePtr<ObjectMetadataPacket>();
 
-    for (const std::shared_ptr<Detection>& detection: detections)
+    for (const std::shared_ptr<Detection>& detection : detections)
     {
         const auto objectMetadata = makePtr<ObjectMetadata>();
 
@@ -221,14 +222,14 @@ Ptr<ObjectMetadataPacket> DeviceAgent::detectionsToObjectMetadataPacket(
         objectMetadata->setConfidence(detection->confidence);
         objectMetadata->setTrackId(detection->trackId);
 
-        // Convert class label to object metadata type id.
+        // クラスラベルをオブジェクトメタデータのタイプIDに変換
         if (detection->classLabel == "person")
             objectMetadata->setTypeId(kPersonObjectType);
         else if (detection->classLabel == "cat")
             objectMetadata->setTypeId(kCatObjectType);
         else if (detection->classLabel == "dog")
             objectMetadata->setTypeId(kDogObjectType);
-        // There is no "else", because only the detections with those types are generated.
+        // 他のクラスは生成される検出には含まれないため、else は不要
 
         objectMetadataPacket->addItem(objectMetadata.get());
     }
@@ -237,6 +238,7 @@ Ptr<ObjectMetadataPacket> DeviceAgent::detectionsToObjectMetadataPacket(
     return objectMetadataPacket;
 }
 
+// フレームサイズの変更に応じてオブジェクトトラッカーを再初期化
 void DeviceAgent::reinitializeObjectTrackerOnFrameSizeChanges(const Frame& frame)
 {
     const bool frameSizeUnset = m_previousFrameWidth == 0 && m_previousFrameHeight == 0;
@@ -257,6 +259,7 @@ void DeviceAgent::reinitializeObjectTrackerOnFrameSizeChanges(const Frame& frame
     }
 }
 
+// フレームを処理してメタデータパケットを生成
 DeviceAgent::MetadataPacketList DeviceAgent::processFrame(
     const IUncompressedVideoFrame* videoFrame)
 {

@@ -9,36 +9,38 @@
 #include <nx/kit/debug.h>
 
 namespace sample_company {
-namespace vms_server_plugins {
-namespace opencv_object_detection {
+    namespace vms_server_plugins {
+        namespace opencv_object_detection {
 
-/**
- * Stores frame data and cv::Mat. Note, there is no copying of image data in the constructor.
- */
-struct Frame
-{
-    const int width;
-    const int height;
-    const int64_t timestampUs;
-    const int64_t index;
-    cv::Mat cvMat;
+            /**
+             * Stores frame data and cv::Mat. Note, there is no copying of image data in the constructor.
+             */
+            struct Frame
+            {
+                int width = 0;
+                int height = 0;
+                int64_t timestampUs = 0;
+                int64_t index = 0;
+                cv::Mat cvMat;
 
-public:
-    Frame(const nx::sdk::analytics::IUncompressedVideoFrame* frame, int64_t index):      
-        width(frame->width()),
-        height(frame->height()),
-        timestampUs(frame->timestampUs()),
-        index(index)
-    {    
-        cvMat = cv::Mat(
-        /*_rows*/ frame->height(),
-        /*_cols*/ frame->width(),
-        /*_type*/ CV_8UC3, //< BGR color space (default for OpenCV).
-        /*_data*/ (void*) frame->data(0),
-        /*_step*/ (size_t) frame->lineSize(0));       
-    }
-};
+            public:
+                Frame() = default; // デフォルトコンストラクタを追加
 
-} // namespace opencv_object_detection
-} // namespace vms_server_plugins
+                Frame(const nx::sdk::analytics::IUncompressedVideoFrame* frame, int64_t index):
+                    width(frame->width()),
+                    height(frame->height()),
+                    timestampUs(frame->timestampUs()),
+                    index(index)
+                {
+                    cvMat = cv::Mat(
+                    /*_rows*/ frame->height(),
+                    /*_cols*/ frame->width(),
+                    /*_type*/ CV_8UC3, //< BGR color space (default for OpenCV).
+                    /*_data*/ (void*) frame->data(0),
+                    /*_step*/ (size_t) frame->lineSize(0));
+                }
+            };
+
+        } // namespace opencv_object_detection
+    } // namespace vms_server_plugins
 } // namespace sample_company
