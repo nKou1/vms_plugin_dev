@@ -19,17 +19,32 @@ using namespace nx::sdk;
 using namespace nx::sdk::analytics;
 
 /**
- * This function implementation is based on the sample from opencv_contrib repository:
+ * 概要
+ *
+ * `ObjectTracker` クラスは、オブジェクト検出結果を基にオブジェクトの追跡を行うクラスです。
+ * OpenCVの `tbm` モジュールを活用しており、オブジェクト検出の履歴を管理し、追跡中および終了したイベントを生成します。
+ *
+ * 説明
+ *
+ * - **メソッド**
+ *   - `run`: 入力フレームおよび検出結果を基にオブジェクト追跡を実行します。
+ *
+ * - **内部クラス**
+ *   - `Track`: 個々のオブジェクトの検出履歴を管理するクラスです。
+ */
+
+/**
+ * この関数の実装は、opencv_contribリポジトリのサンプルに基づいています:
  * https://github.com/opencv/opencv_contrib/blob/0a2179b328/modules/tracking/samples/tracking_by_matching.cpp
  */
 cv::Ptr<ITrackerByMatching> createTrackerByMatchingWithFastDescriptor()
 {
     TrackerParams params;
 
-    // Real forget delay is `params.forget_delay * kDetectionFramePeriod`.
+    // 実際の忘却遅延は `params.forget_delay * kDetectionFramePeriod` です。
     params.forget_delay = 75;
 
-    // Keep forgotten tracks for cleaning up our tracks and dropping cv::tbm tracks manually.
+    // cv::tbmトラックを手動で落とすために忘れたトラックを保持します。
     params.drop_forgotten_tracks = false;
 
     cv::Ptr<ITrackerByMatching> tracker = createTrackerByMatching(params);
@@ -47,6 +62,9 @@ cv::Ptr<ITrackerByMatching> createTrackerByMatchingWithFastDescriptor()
     return tracker;
 }
 
+/**
+ * 個々のオブジェクトの検出履歴を管理するクラス
+ */
 class ObjectTracker::Track
 {
 public:
@@ -91,13 +109,24 @@ private:
 //-------------------------------------------------------------------------------------------------
 // public
 
+/**
+ * コンストラクタ
+ */
 ObjectTracker::ObjectTracker():
     m_tracker(createTrackerByMatchingWithFastDescriptor())
 {
+    // 検出するクラスのラベルを設定
     for (const std::string& classLabel: kClassesToDetect)
         m_detectionActive[classLabel] = false;
 }
 
+/**
+ * 入力フレームおよび検出結果を基にオブジェクト追跡を実行します。
+ *
+ * @param frame 入力フレームデータ
+ * @param detections 検出結果のリスト
+ * @return オブジェクト追跡の結果
+ */
 ObjectTracker::Result ObjectTracker::run(const Frame& frame, const DetectionList& detections)
 {
     try
@@ -117,6 +146,12 @@ ObjectTracker::Result ObjectTracker::run(const Frame& frame, const DetectionList
 //-------------------------------------------------------------------------------------------------
 // private
 
+/**
+ * 指定されたタイムスタンプまでの検出終了イベントを生成します。
+ *
+ * @param timestampUs タイムスタンプ（マイクロ秒）
+ * @return 検出終了イベントのリスト
+ */
 EventList ObjectTracker::generateDetectionFinishedEvents(int64_t timestampUs)
 {
     EventList result;
@@ -149,6 +184,14 @@ EventList ObjectTracker::generateDetectionFinishedEvents(int64_t timestampUs)
     return result;
 }
 
+/**
+ * 検出履歴を指定されたトラックにコピーします。
+ *
+ * @param frame 入力フレームデータ
+ * @param cvTrackId OpenCVトラックID
+ * @param track トラックオブジェクト
+ * @param classLabel クラスラベル
+ */
 void ObjectTracker::copyDetectionsHistoryToTrack(
     const Frame& frame,
     int64_t cvTrackId,
@@ -173,6 +216,12 @@ void ObjectTracker::copyDetectionsHistoryToTrack(
     }
 }
 
+/**
+ * 指定されたトラックIDに対応するトラックオブジェクトを取得または新規作成します。
+ *
+ * @param trackId トラックID
+ * @return トラックオブジェクトの共有ポインタ
+ */
 std::shared_ptr<ObjectTracker::Track> ObjectTracker::getOrCreateTrack(const Uuid& trackId)
 {
     std::shared_ptr<Track> result;
@@ -188,6 +237,47 @@ std::shared_ptr<ObjectTracker::Track> ObjectTracker::getOrCreateTrack(const Uuid
     return result;
 }
 
+/**
+ * 入力フレームおよび検出結果を基にイベントを生成します。
+ *
+ * @param frame 入力フレームデータ
+ * @param detectionsInternal 内部検出結果のリスト
+ * @return イベントのリスト
+ */
+EventList ObjectTracker::generateEvents(
+    const Frame& frame,
+    const DetectionInternalList& detectionsInternal)
+{
+    EventList result;
+    for (const std::shared_ptr<DetectionInternal>& detection: detectionsInternal)
+    {
+        EventList events = processDetection(
+            /*frame*/ frame,
+            /*detection*/ detection);
+        result.insert(
+            result.end(),
+            std::make_move_iterator(events.begin()),
+            std::make_move_iterator(events.end()));
+    }
+
+    cleanup();
+
+    const EventList detectionFinishedEvents = generateDetectionFinishedEvents(frame.timestampUs);
+    result.insert(
+        result.end(),
+        std::make_move_iterator(detectionFinishedEvents.begin()),
+        std::make_move_iterator(detectionFinishedEvents.end()));
+
+    return result;
+}
+
+/**
+ * 内部検出結果を処理し、イベントを生成します。
+ *
+ * @param frame 入力フレームデータ
+ * @param detection 内部検出結果
+ * @return イベントのリスト
+ */
 EventList ObjectTracker::processDetection(
     const Frame& frame,
     const std::shared_ptr<DetectionInternal>& detection)
@@ -240,41 +330,19 @@ EventList ObjectTracker::processDetection(
     return events;
 }
 
-EventList ObjectTracker::generateEvents(
-    const Frame& frame,
-    const DetectionInternalList& detectionsInternal)
-{
-    EventList result;
-    for (const std::shared_ptr<DetectionInternal>& detection: detectionsInternal)
-    {
-        EventList events = processDetection(
-            /*frame*/ frame,
-            /*detection*/ detection);
-        result.insert(
-            result.end(),
-            std::make_move_iterator(events.begin()),
-            std::make_move_iterator(events.end()));
-    }
-
-    cleanup();
-
-    const EventList detectionFinishedEvents = generateDetectionFinishedEvents(frame.timestampUs);
-    result.insert(
-        result.end(),
-        std::make_move_iterator(detectionFinishedEvents.begin()),
-        std::make_move_iterator(detectionFinishedEvents.end()));
-
-    return result;
-}
-
+/**
+ * 入力フレームおよび検出結果を基にオブジェクト追跡を実行します（内部実装）。
+ *
+ * @param frame 入力フレームデータ
+ * @param detections 検出結果のリスト
+ * @return オブジェクト追跡の結果
+ */
 ObjectTracker::Result ObjectTracker::runImpl(
     const Frame& frame,
     const DetectionList& detections)
 {
-    // Unfortunately the OpenCV tbm module does not support preserving classLabel during tracking.
-    // See issue: https://github.com/opencv/opencv_contrib/issues/2298
-    // Therefore, we save information about classLabels in the map from unique id of the detection
-    // (bounding box + timestamp) to classLabel.
+    // 残念ながら、OpenCV tbm モジュールは追跡中に classLabel を保持することをサポートしていません。
+    // このため、検出のユニークID（バウンディングボックス＋タイムスタンプ）から classLabel へのマップで管理します。
     std::map<const CompositeDetectionId, std::string> classLabels;
 
     TrackedObjects detectionsToTrack = convertDetectionsToTrackedObjects(
@@ -282,7 +350,7 @@ ObjectTracker::Result ObjectTracker::runImpl(
         /*detections*/ detections,
         /*classLabels*/ &classLabels);
 
-    // Perform tracking and extract tracked detections.
+    // 追跡を実行し、追跡された検出を抽出する。
     m_tracker->process(frame.cvMat, detectionsToTrack, (uint64_t) frame.timestampUs);
     const TrackedObjects trackedDetections = m_tracker->trackedDetections();
 
@@ -304,7 +372,7 @@ ObjectTracker::Result ObjectTracker::runImpl(
 }
 
 /**
- * Cleanup ids of the objects that belong to the forgotten tracks.
+ * 忘れられたトラックに属するオブジェクトのIDをクリーンアップします。
  */
 void ObjectTracker::cleanupIds()
 {
@@ -314,6 +382,9 @@ void ObjectTracker::cleanupIds()
     m_idMapper->removeAllExcept(validIds);
 }
 
+/**
+ * 忘れられたトラックをクリーンアップします。
+ */
 void ObjectTracker::cleanupTracks()
 {
     for (const auto& pair: m_tracker->tracks())
@@ -328,6 +399,9 @@ void ObjectTracker::cleanupTracks()
     }
 }
 
+/**
+ * 追跡データ全体をクリーンアップします。
+ */
 void ObjectTracker::cleanup()
 {
     cleanupTracks();
