@@ -43,39 +43,42 @@ endif()
 
 # OpenCVの各種オプション設定
 set(OPENCV_OPTIONS
-        opencv:parallel=False                  # 並列処理を無効化
-        opencv:contrib=True                    # Contribモジュールを有効化
-        opencv:contrib_freetype=False          # freetypeモジュールを無効化
-        opencv:contrib_sfm=False               # sfmモジュールを無効化
-        opencv:with_jpeg=False                 # jpegライブラリを無効化
-        opencv:with_png=False                  # pngライブラリを無効化
-        opencv:with_tiff=False                 # tiffライブラリを無効化
-        opencv:with_jpeg2000=False             # jpeg2000ライブラリを無効化
-        opencv:with_openexr=False              # openexrライブラリを無効化
-        opencv:with_eigen=False                # eigenライブラリを無効化
-        opencv:with_webp=False                 # webpライブラリを無効化
-        opencv:with_quirc=False                # quircライブラリを無効化
-        opencv:with_cuda=False                 # CUDAサポートを無効化
-        opencv:with_cublas=False               # cuBLASサポートを無効化
-        opencv:dnn=True                        # DNNモジュールを有効化
-        opencv:with_ffmpeg=False               # ffmpegサポートを無効化
+        opencv/*:parallel=False
+        opencv/*:contrib=True
+        opencv/*:contrib_freetype=False
+        opencv/*:contrib_sfm=False
+        opencv/*:with_jpeg=False
+        opencv/*:with_png=False
+        opencv/*:with_tiff=False
+        opencv/*:with_jpeg2000=False
+        opencv/*:with_openexr=False
+        opencv/*:with_eigen=False
+        opencv/*:with_webp=False
+        opencv/*:with_quirc=False
+        opencv/*:with_cuda=False
+        opencv/*:with_cublas=False
+        opencv/*:dnn=True
+        opencv/*:with_ffmpeg=False
+        opencv/*:track=True
+        opencv/*:plot=True
+        opencv/*:datasets=True
+        opencv/*:highgui=True # 修正: トラッキングモジュールの有効化
 )
 
 # UNIXシステム用の特定のオプション設定
 if(UNIX)
     set(OPENCV_OPTIONS
             ${OPENCV_OPTIONS}
-            opencv:fPIC=True                    # Position Independent Code (PIC) を有効化
-            opencv:with_gtk=False               # GTKサポートを無効化
-            opencv:with_cufft=False             # cuFFTサポートを無効化
-            opencv:with_v4l=False               # Video for Linuxサポートを無効化
+            opencv/*:fPIC=True
+            opencv/*:with_gtk=False
+            opencv/*:with_cufft=False
+            opencv/*:with_v4l=False
     )
 endif()
 
 # Conanを使って依存関係を解決、OpenCVをインストール
-conan_cmake_run(BUILD_TYPE "Release")
 conan_cmake_configure(REQUIRES opencv/4.5.5
-        GENERATORS cmake_find_package
+        GENERATORS CMakeToolchain CMakeDeps
         OPTIONS ${OPENCV_OPTIONS}
         SETTINGS ${CONAN_VS_RUNTIME_MT_SETTING}
 )
@@ -179,8 +182,7 @@ set(CMAKE_EXE_LINKER_FLAGS " -static")
 target_link_libraries(opencv_object_detection_analytics_plugin
         nx_kit
         nx_sdk
-        opencv::core opencv::flann opencv::imgproc opencv::imgcodecs opencv::dnn opencv::opencv_dnn opencv::ml
-        opencv::plot opencv::opencv_features2d opencv::opencv_calib3d opencv::datasets opencv::video opencv::tracking
+        ${OpenCV_LIBS}
 )
 
 # エクスポートマクロを定義
