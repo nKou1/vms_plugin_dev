@@ -1,0 +1,2 @@
+setuptools
+conan==1.61.0
